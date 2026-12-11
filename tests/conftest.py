@@ -1,6 +1,9 @@
 import subprocess
+import socket
+import sys
 import time
 from contextlib import contextmanager
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -87,41 +90,57 @@ def fastapi_server():
     """
     Fixture to start the FastAPI server before E2E tests and stop it after tests complete.
     """
-    # Start FastAPI app
-    fastapi_process = subprocess.Popen(['python', 'main.py'])
-    
-    # Define the URL to check if the server is up
-    server_url = 'http://127.0.0.1:8000/'
-    
-    # Wait for the server to start by polling the root endpoint
+    project_root = Path(__file__).resolve().parents[1]
+    with socket.socket() as port_socket:
+        port_socket.bind(("127.0.0.1", 0))
+        port = port_socket.getsockname()[1]
+    fastapi_process = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "uvicorn",
+            "main:app",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(port),
+        ],
+        cwd=project_root,
+    )
+    server_url = f"http://127.0.0.1:{port}"
     timeout = 30  # seconds
     start_time = time.time()
-    server_up = False
-    
-    print("Starting FastAPI server...")
-    
-    while time.time() - start_time < timeout:
-        try:
-            response = requests.get(server_url)
-            if response.status_code == 200:
-                server_up = True
-                print("FastAPI server is up and running.")
-                break
-        except requests.exceptions.ConnectionError:
-            pass
-        time.sleep(1)
-    
-    if not server_up:
-        fastapi_process.terminate()
-        raise RuntimeError("FastAPI server failed to start within timeout period.")
-    
-    yield
-    
-    # Terminate FastAPI server
-    print("Shutting down FastAPI server...")
-    fastapi_process.terminate()
-    fastapi_process.wait()
-    print("FastAPI server has been terminated.")
+    try:
+        print("Starting FastAPI server...")
+
+        while time.time() - start_time < timeout:
+            if fastapi_process.poll() is not None:
+                raise RuntimeError(
+                    f"FastAPI server exited during startup with code "
+                    f"{fastapi_process.returncode}"
+                )
+            try:
+                response = requests.get(server_url, timeout=2)
+            except (requests.exceptions.ConnectionError, requests.exceptions.Timeout):
+                time.sleep(1)
+                continue
+
+            if response.status_code != 200:
+                raise RuntimeError(
+                    f"FastAPI returned HTTP {response.status_code} during startup: "
+                    f"{response.text[:500]}"
+                )
+            print("FastAPI server is up and running.")
+            break
+        else:
+            raise RuntimeError("FastAPI server failed to start within timeout period.")
+
+        yield server_url
+    finally:
+        if fastapi_process.poll() is None:
+            print("Shutting down FastAPI server...")
+            fastapi_process.terminate()
+        fastapi_process.wait()
 
 @pytest.fixture(scope="session")
 def playwright_instance_fixture():
