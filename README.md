@@ -1,5 +1,6 @@
 docker hub : https://hub.docker.com/r/tk63/601_module10
 
+Python 3.11 or newer is required.
 
 In order to run these tests locally, one would need to clone the repository locally. 
 
