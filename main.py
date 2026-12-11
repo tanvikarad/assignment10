@@ -1,8 +1,7 @@
 # main.py
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
-from fastapi.templating import Jinja2Templates
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field, field_validator  # Use @validator for Pydantic 1.x
 from fastapi.exceptions import RequestValidationError
 from app.operations import add, subtract, multiply, divide  # Ensure correct import path
@@ -14,9 +13,6 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 app = FastAPI()
-
-# Setup templates directory
-templates = Jinja2Templates(directory="templates")
 
 # Pydantic model for request data
 class OperationRequest(BaseModel):
@@ -57,11 +53,56 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
     )
 
 @app.get("/")
-async def read_root(request: Request):
+async def read_root():
     """
-    Serve the index.html template.
+    Serve the calculator page.
     """
-    return templates.TemplateResponse("index.html", {"request": request})
+    return HTMLResponse(
+        """
+        <!doctype html>
+        <html lang="en">
+          <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>Hello World &amp; Calculator Demo</title>
+          </head>
+          <body>
+            <h1>Hello World</h1>
+            <main>
+              <h2>Calculator</h2>
+              <input id="a" type="number" placeholder="First number">
+              <input id="b" type="number" placeholder="Second number">
+              <button onclick="calculate('add')">Add</button>
+              <button onclick="calculate('subtract')">Subtract</button>
+              <button onclick="calculate('multiply')">Multiply</button>
+              <button onclick="calculate('divide')">Divide</button>
+              <div id="result" aria-live="polite"></div>
+            </main>
+            <script>
+              async function calculate(operation) {
+                const resultElement = document.getElementById('result');
+                try {
+                  const response = await fetch('/' + operation, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      a: Number(document.getElementById('a').value),
+                      b: Number(document.getElementById('b').value)
+                    })
+                  });
+                  const data = await response.json();
+                  resultElement.innerText = response.ok
+                    ? 'Result: ' + data.result
+                    : 'Error: ' + (data.error || data.detail || 'Request failed');
+                } catch (error) {
+                  resultElement.innerText = 'Error: ' + error.message;
+                }
+              }
+            </script>
+          </body>
+        </html>
+        """
+    )
 
 @app.post("/add", response_model=OperationResponse, responses={400: {"model": ErrorResponse}})
 async def add_route(operation: OperationRequest):
